@@ -1,0 +1,8 @@
+{
+  "name": "Hotel Booking & Loyalty",
+  "description": "Ứng dụng đặt phòng khách sạn trực tuyến gồm 10 loại phòng, tích hợp bộ lọc giá cả, tiện ích, thanh toán bảo mật và chương trình khách hàng thân thiết (Loyalty Program) với ưu đãi độc quyền.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
