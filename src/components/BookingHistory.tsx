@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Booking, Member } from '../types';
 import { Star, Calendar, Trash2, ShieldCheck, Heart, Sparkles, MessageSquarePlus, Smile } from 'lucide-react';
+import { getBookingStatus, getStatusBadgeInfo } from '../utils';
 
 interface BookingHistoryProps {
   bookings: Booking[];
@@ -66,8 +67,10 @@ export default function BookingHistory({ bookings, member, onCancelBooking, onAd
       ) : (
         <div className="space-y-5">
           {bookings.map((booking) => {
-            const isUpcoming = booking.status === 'Upcoming';
-            const isCompleted = booking.status === 'Completed';
+            const effectiveStatus = getBookingStatus(booking);
+            const badgeInfo = getStatusBadgeInfo(effectiveStatus);
+            const isUpcoming = effectiveStatus === 'Upcoming';
+            const isCompleted = effectiveStatus === 'Completed';
 
             return (
               <div
@@ -86,14 +89,9 @@ export default function BookingHistory({ bookings, member, onCancelBooking, onAd
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[10px] font-mono tracking-wider text-[#C5A059] font-bold">{booking.id}</span>
-                      <span className={`text-[9px] font-bold px-2.5 py-0.5 rounded-none uppercase leading-none border ${
-                        isUpcoming
-                          ? 'bg-[#C5A059]/10 text-[#C5A059] border-[#C5A059]/35'
-                          : isCompleted
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-rose-50 text-rose-800 border-rose-200'
-                      }`}>
-                        {isUpcoming ? 'Sắp tới (Đã thanh toán)' : isCompleted ? 'Đã lưu trú' : 'Đã hủy'}
+                      <span className={`text-[9px] font-bold px-2.5 py-0.5 rounded-none uppercase leading-none border flex items-center gap-1 ${badgeInfo.badgeClass}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${badgeInfo.dotClass}`} />
+                        {badgeInfo.label}
                       </span>
                     </div>
 

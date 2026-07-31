@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Room, Member, Booking, FilterOptions } from './types';
+import { Room, Member, Booking, FilterOptions, LoyaltyTier } from './types';
 import { HOTEL_ROOMS, LOYALTY_TIERS } from './data';
 import Header from './components/Header';
 import Filters from './components/Filters';
@@ -65,6 +65,8 @@ export default function App() {
     { isLoggedIn: false, fullName: "Trần Chánh Trung", email: "tranchanhtrung@gmail.com", phone: "0901234567", points: 3200, tier: "Diamond", joinedDate: "2026-06-15" }
   ]);
 
+  const [loyaltyTiers, setLoyaltyTiers] = useState<LoyaltyTier[]>(LOYALTY_TIERS);
+
   // Active redeemed vouchers available to match checkout price
   const [activeRedeemedVouchers, setActiveRedeemedVouchers] = useState<Array<{ id: string; desc: string; discount: number }>>([
     { id: 'voc-init-1', desc: 'E-Voucher chào đón thành viên mới giảm giá đặt phòng 100.000đ', discount: 100000 }
@@ -72,6 +74,31 @@ export default function App() {
 
   // Bookings state initialized with seed data to make the app interactive and dynamic immediately
   const [bookings, setBookings] = useState<Booking[]>([
+    {
+      id: 'LHN-24418',
+      roomId: 'room-1',
+      roomName: 'Standard Double Cozy (King Bed Cao Cấp)',
+      roomType: 'Phòng Đôi Tiêu Chuẩn',
+      roomPrice: 1250000,
+      image: 'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=800&q=80',
+      checkIn: '2026-08-15',
+      checkOut: '2026-08-18',
+      nights: 3,
+      totalGuests: 2,
+      originalAmount: 3750000,
+      discountAmount: 375000,
+      pointsRedeemed: 0,
+      pointsRedeemedValue: 0,
+      finalAmount: 3375000,
+      earnedPoints: 337,
+      paymentMethod: 'Đơn thanh toán Online Visa',
+      paymentCardLast4: '1154',
+      bookingTime: '2026-07-28 10:15:20',
+      status: 'Upcoming',
+      guestName: 'Trần Chánh Trung',
+      guestPhone: '0901234567',
+      guestEmail: 'tranchantrung@gmail.com'
+    },
     {
       id: 'AUR-55124',
       roomId: 'room-2',
@@ -84,7 +111,7 @@ export default function App() {
       nights: 2,
       totalGuests: 2,
       originalAmount: 2500000,
-      discountAmount: 250000, // 10% Gold rate
+      discountAmount: 250000,
       pointsRedeemed: 0,
       pointsRedeemedValue: 0,
       finalAmount: 2250000,
@@ -92,7 +119,10 @@ export default function App() {
       paymentMethod: 'Đơn thanh toán Online Visa',
       paymentCardLast4: '4321',
       bookingTime: '2026-06-08 14:32:10',
-      status: 'Completed'
+      status: 'Completed',
+      guestName: 'Nguyễn Văn An',
+      guestPhone: '0912345678',
+      guestEmail: 'nguyenvanan@gmail.com'
     },
     {
       id: 'AUR-91255',
@@ -106,7 +136,7 @@ export default function App() {
       nights: 2,
       totalGuests: 2,
       originalAmount: 4200000,
-      discountAmount: 420000, // 10% Gold rate
+      discountAmount: 420000,
       pointsRedeemed: 0,
       pointsRedeemedValue: 0,
       finalAmount: 3780000,
@@ -114,7 +144,35 @@ export default function App() {
       paymentMethod: 'Đơn thanh toán Online Mastercard',
       paymentCardLast4: '8812',
       bookingTime: '2026-06-20 09:12:44',
-      status: 'Upcoming'
+      status: 'Upcoming',
+      guestName: 'Lê Hoàng Hải',
+      guestPhone: '0987654321',
+      guestEmail: 'hoanghai.le@gmail.com'
+    },
+    {
+      id: 'AUR-88301',
+      roomId: 'room-7',
+      roomName: 'Ocean View Premium Sunset',
+      roomType: 'Phòng Cao Cấp Hướng Biển',
+      roomPrice: 3900000,
+      image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=800&q=80',
+      checkIn: '2026-07-10',
+      checkOut: '2026-07-12',
+      nights: 2,
+      totalGuests: 2,
+      originalAmount: 7800000,
+      discountAmount: 780000,
+      pointsRedeemed: 0,
+      pointsRedeemedValue: 0,
+      finalAmount: 7020000,
+      earnedPoints: 0,
+      paymentMethod: 'Thẻ tín dụng Visa',
+      paymentCardLast4: '9901',
+      bookingTime: '2026-07-05 16:20:00',
+      status: 'Cancelled',
+      guestName: 'Phạm Thị Minh',
+      guestPhone: '0933445566',
+      guestEmail: 'minh.pham@gmail.com'
     }
   ]);
 
@@ -219,12 +277,14 @@ export default function App() {
     const savedRules = localStorage.getItem('aurora_hotel_rules');
     const savedPromos = localStorage.getItem('aurora_hotel_promotions');
     const savedMembersList = localStorage.getItem('aurora_hotel_members_list');
+    const savedLoyaltyTiers = localStorage.getItem('aurora_hotel_loyalty_tiers');
 
     if (savedRooms) setRooms(JSON.parse(savedRooms));
     if (savedInfo) setHotelInfo(JSON.parse(savedInfo));
     if (savedRules) setSystemRules(JSON.parse(savedRules));
     if (savedPromos) setPromotions(JSON.parse(savedPromos));
     if (savedMembersList) setMembersList(JSON.parse(savedMembersList));
+    if (savedLoyaltyTiers) setLoyaltyTiers(JSON.parse(savedLoyaltyTiers));
 
     // Load saved Google accounts on machine
     const savedGoogleAccs = localStorage.getItem('aurora_saved_google_accounts');
@@ -305,6 +365,22 @@ export default function App() {
   const persistMembersList = (updatedMembers: Member[]) => {
     setMembersList(updatedMembers);
     localStorage.setItem('aurora_hotel_members_list', JSON.stringify(updatedMembers));
+  };
+
+  const persistLoyaltyTiers = (updatedTiers: LoyaltyTier[]) => {
+    setLoyaltyTiers(updatedTiers);
+    localStorage.setItem('aurora_hotel_loyalty_tiers', JSON.stringify(updatedTiers));
+  };
+
+  const getTierForPoints = (pts: number) => {
+    const sorted = [...loyaltyTiers].sort((a, b) => a.minPoints - b.minPoints);
+    let matched: any = 'Standard';
+    for (const t of sorted) {
+      if (pts >= t.minPoints) {
+        matched = t.name;
+      }
+    }
+    return matched;
   };
 
   // Auth Operations
@@ -716,14 +792,7 @@ export default function App() {
     if (member.points < pointsCost) return;
 
     const updatedPoints = member.points - pointsCost;
-    
-    // Automatically match tier based on updated points
-    let nextTierName: any = 'Standard';
-    for (const tier of LOYALTY_TIERS) {
-      if (updatedPoints >= tier.minPoints) {
-        nextTierName = tier.name;
-      }
-    }
+    const nextTierName = getTierForPoints(updatedPoints);
 
     const updatedMember = {
       ...member,
@@ -760,14 +829,7 @@ export default function App() {
     const updatedPoints = member.isLoggedIn ? member.points + pointsAwarded : 0;
     
     // Match tier level
-    let matchedTier: any = 'Standard';
-    if (member.isLoggedIn) {
-      for (const tier of LOYALTY_TIERS) {
-        if (updatedPoints >= tier.minPoints) {
-          matchedTier = tier.name;
-        }
-      }
-    }
+    const matchedTier = member.isLoggedIn ? getTierForPoints(updatedPoints) : 'Standard';
 
     const updatedMember = member.isLoggedIn 
       ? {
@@ -878,14 +940,7 @@ export default function App() {
     const pointsToDeduct = targetBooking.earnedPoints;
     const updatedPoints = member.isLoggedIn ? Math.max(0, member.points - pointsToDeduct) : 0;
 
-    let matchedTier: any = 'Standard';
-    if (member.isLoggedIn) {
-      for (const tier of LOYALTY_TIERS) {
-        if (updatedPoints >= tier.minPoints) {
-          matchedTier = tier.name;
-        }
-      }
-    }
+    const matchedTier = member.isLoggedIn ? getTierForPoints(updatedPoints) : 'Standard';
 
     const updatedMember = member.isLoggedIn 
       ? { ...member, points: updatedPoints, tier: matchedTier }
@@ -920,12 +975,7 @@ export default function App() {
     if (!member.isLoggedIn) return;
 
     const updatedPoints = member.points + pointsEarned;
-    let matchedTier: any = 'Standard';
-    for (const tier of LOYALTY_TIERS) {
-      if (updatedPoints >= tier.minPoints) {
-        matchedTier = tier.name;
-      }
-    }
+    const matchedTier = getTierForPoints(updatedPoints);
 
     const updatedMember = {
       ...member,
@@ -1043,6 +1093,7 @@ export default function App() {
             onOpenAuthModal={(mode) => setAuthModal({ isOpen: true, mode })}
             onRedeemPoints={handleRedeemPoints}
             activeRedeemedVouchers={activeRedeemedVouchers}
+            loyaltyTiers={loyaltyTiers}
           />
         )}
 
@@ -1085,6 +1136,8 @@ export default function App() {
               setEmailLogs([]);
               saveToLocalStorage(member, bookings, activeRedeemedVouchers, reservationEmail, []);
             }}
+            loyaltyTiers={loyaltyTiers}
+            onUpdateLoyaltyTiers={persistLoyaltyTiers}
           />
         )}
       </main>
@@ -1112,6 +1165,7 @@ export default function App() {
           initialCheckIn={checkIn}
           initialCheckOut={checkOut}
           bookings={bookings}
+          loyaltyTiers={loyaltyTiers}
         />
       )}
 

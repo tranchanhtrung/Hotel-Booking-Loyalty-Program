@@ -65,7 +65,7 @@ export interface Booking {
   paymentMethod: string;
   paymentCardLast4: string;
   bookingTime: string;
-  status: 'Upcoming' | 'Completed' | 'Cancelled';
+  status: 'Upcoming' | 'Completed' | 'Cancelled' | 'No show';
   guestName?: string;
   guestPhone?: string;
   guestEmail?: string;

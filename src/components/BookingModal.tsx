@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Room, Member, Booking } from '../types';
+import { Room, Member, Booking, LoyaltyTier } from '../types';
 import { LOYALTY_TIERS } from '../data';
 import { X, Calendar, Users, CreditCard, ShieldCheck, CheckCircle2, Award, Info, RefreshCw, Smartphone } from 'lucide-react';
 
@@ -13,9 +13,10 @@ interface BookingModalProps {
   initialCheckIn?: string;
   initialCheckOut?: string;
   bookings?: Booking[];
+  loyaltyTiers?: LoyaltyTier[];
 }
 
-export default function BookingModal({ room, member, onClose, onBookingSuccess, activeRedeemedVouchers, onUseVoucher, initialCheckIn, initialCheckOut, bookings = [] }: BookingModalProps) {
+export default function BookingModal({ room, member, onClose, onBookingSuccess, activeRedeemedVouchers, onUseVoucher, initialCheckIn, initialCheckOut, bookings = [], loyaltyTiers }: BookingModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Setup Details, 2: Payment Details, 3: Completed Invoice
   
   // Dates setup
@@ -107,7 +108,8 @@ export default function BookingModal({ room, member, onClose, onBookingSuccess, 
   }, [checkIn, room, bookings]);
 
   // Recalculate prices
-  const activeTier = LOYALTY_TIERS.find(t => t.name === member.tier) || LOYALTY_TIERS[0];
+  const tiers = loyaltyTiers && loyaltyTiers.length > 0 ? loyaltyTiers : LOYALTY_TIERS;
+  const activeTier = tiers.find(t => t.name === member.tier) || tiers[0];
   const originalSubtotal = room.price * nights * roomsCount;
   const loyaltyDiscountValue = originalSubtotal * activeTier.discountRate;
   

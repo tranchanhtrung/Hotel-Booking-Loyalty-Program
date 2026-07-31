@@ -8,15 +8,24 @@ interface LoyaltyDashboardProps {
   onOpenAuthModal: (mode: 'login' | 'register') => void;
   onRedeemPoints: (points: number, rewardDescription: string, discountValue: number) => void;
   activeRedeemedVouchers: Array<{ id: string; desc: string; discount: number }>;
+  loyaltyTiers?: LoyaltyTier[];
 }
 
-export default function LoyaltyDashboard({ member, onOpenAuthModal, onRedeemPoints, activeRedeemedVouchers }: LoyaltyDashboardProps) {
+export default function LoyaltyDashboard({ 
+  member, 
+  onOpenAuthModal, 
+  onRedeemPoints, 
+  activeRedeemedVouchers,
+  loyaltyTiers
+}: LoyaltyDashboardProps) {
   const [activeTab, setActiveTab] = useState<'benefits' | 'rewards'>('benefits');
   const [redeemSuccessMsg, setRedeemSuccessMsg] = useState<string | null>(null);
 
-  const currentTierInfo = LOYALTY_TIERS.find(t => t.name === member.tier) || LOYALTY_TIERS[0];
-  const nextTierIndex = LOYALTY_TIERS.findIndex(t => t.name === member.tier) + 1;
-  const nextTier = nextTierIndex < LOYALTY_TIERS.length ? LOYALTY_TIERS[nextTierIndex] : null;
+  const tiers = loyaltyTiers && loyaltyTiers.length > 0 ? loyaltyTiers : LOYALTY_TIERS;
+
+  const currentTierInfo = tiers.find(t => t.name === member.tier) || tiers[0];
+  const nextTierIndex = tiers.findIndex(t => t.name === member.tier) + 1;
+  const nextTier = nextTierIndex < tiers.length ? tiers[nextTierIndex] : null;
 
   // Calculate points progress
   const pointsToNextTier = nextTier ? nextTier.minPoints - member.points : 0;
@@ -228,7 +237,7 @@ export default function LoyaltyDashboard({ member, onOpenAuthModal, onRedeemPoin
         {/* Tab 1 Content - Benefits */}
         {activeTab === 'benefits' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            {LOYALTY_TIERS.map((tier) => {
+            {tiers.map((tier) => {
               const isActive = member.isLoggedIn && member.tier === tier.name;
               return (
                 <div

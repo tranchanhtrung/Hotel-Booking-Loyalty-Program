@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Room, Member, Booking } from '../types';
+import React, { useState, useEffect } from 'react';
+import { Room, Member, Booking, LoyaltyTier } from '../types';
 import { 
   Building2, 
   BedDouble, 
@@ -22,9 +22,13 @@ import {
   AlertCircle,
   Mail,
   Send,
-  Calendar
+  Calendar,
+  Award,
+  RotateCcw,
+  Crown
 } from 'lucide-react';
-import { ALL_AMENITIES } from '../data';
+import { ALL_AMENITIES, LOYALTY_TIERS } from '../data';
+import { getBookingStatus, getStatusBadgeInfo, getTodayDateString, EffectiveBookingStatus } from '../utils';
 
 interface AdminPanelProps {
   rooms: Room[];
@@ -52,6 +56,8 @@ interface AdminPanelProps {
   onUpdateSystemRules: (rules: any) => void;
   promotions: Array<{ id: string; code: string; desc: string; rate: number; active: boolean }>;
   onUpdatePromotions: (promos: any[]) => void;
+  loyaltyTiers?: LoyaltyTier[];
+  onUpdateLoyaltyTiers?: (updatedTiers: LoyaltyTier[]) => void;
 
   // Settings & Email configurations moved down to Resort Info
   reservationEmail: string;
@@ -85,10 +91,38 @@ export default function AdminPanel({
   reservationEmail,
   onReservationEmailChange,
   emailLogs,
-  onClearLogs
+  onClearLogs,
+  loyaltyTiers,
+  onUpdateLoyaltyTiers
 }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<'info' | 'rooms' | 'rules' | 'promos' | 'members' | 'bookings' | 'settings'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'rooms' | 'rules' | 'promos' | 'members' | 'bookings' | 'settings' | 'tiers'>('info');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const currentLoyaltyTiers = loyaltyTiers && loyaltyTiers.length > 0 ? loyaltyTiers : LOYALTY_TIERS;
+  const [tiersForm, setTiersForm] = useState<LoyaltyTier[]>(currentLoyaltyTiers);
+
+  useEffect(() => {
+    if (loyaltyTiers && loyaltyTiers.length > 0) {
+      setTiersForm(loyaltyTiers);
+    }
+  }, [loyaltyTiers]);
+
+  const handleSaveTiers = () => {
+    if (onUpdateLoyaltyTiers) {
+      onUpdateLoyaltyTiers(tiersForm);
+    }
+    triggerToast('Đã lưu và cập nhật quy chế bậc hội viên cùng tỷ lệ giảm giá phòng thành công!');
+  };
+
+  const handleResetTiers = () => {
+    if (confirm('Bạn có chắc chắn muốn khôi phục tỷ lệ chiết khấu và quy chế hội viên về mặc định ban đầu của tập đoàn?')) {
+      setTiersForm(LOYALTY_TIERS);
+      if (onUpdateLoyaltyTiers) {
+        onUpdateLoyaltyTiers(LOYALTY_TIERS);
+      }
+      triggerToast('Đã khôi phục các bậc hội viên về quy chuẩn mặc định!');
+    }
+  };
 
   // Email Config State (moved down to resort info)
   const [emailInput, setEmailInput] = useState(reservationEmail);
@@ -116,7 +150,7 @@ export default function AdminPanel({
 
   // Bookings management state
   const [searchBookingQuery, setSearchBookingQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Upcoming' | 'Completed' | 'Cancelled'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Upcoming' | 'Completed' | 'No show' | 'Cancelled'>('All');
 
   // Multi-day inventory date lookup check
   const [lookupDate, setLookupDate] = useState<string>(() => {
@@ -265,15 +299,16 @@ export default function AdminPanel({
 
   // 5. Member Handlers
   const handleUpdateMemberPoints = (email: string) => {
+    const sortedTiers = [...currentLoyaltyTiers].sort((a, b) => a.minPoints - b.minPoints);
+    let newTier: any = 'Standard';
+    for (const t of sortedTiers) {
+      if (memberPointsInput >= t.minPoints) {
+        newTier = t.name;
+      }
+    }
+
     const updated = members.map(m => {
       if (m.email === email) {
-        // determine tier based on point inputs
-        let newTier: any = 'Standard';
-        if (memberPointsInput >= 2500) newTier = 'Diamond';
-        else if (memberPointsInput >= 1200) newTier = 'Platinum';
-        else if (memberPointsInput >= 500) newTier = 'Gold';
-        else if (memberPointsInput >= 100) newTier = 'Silver';
-
         return {
           ...m,
           points: memberPointsInput,
@@ -377,6 +412,18 @@ export default function AdminPanel({
           >
             <Users className="w-4 h-4 shrink-0" />
             <span>Quản Lý Hội Viên</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('tiers')}
+            className={`w-full flex items-center gap-3 px-4 py-3 text-xs uppercase tracking-wider font-semibold border-l-2 transition-all text-left ${
+              activeTab === 'tiers'
+                ? 'bg-slate-900 border-amber-500 text-amber-400 font-bold'
+                : 'bg-transparent border-transparent text-slate-400 hover:text-slate-100 hover:bg-slate-900/40'
+            }`}
+          >
+            <Award className="w-4 h-4 shrink-0" />
+            <span>Cài Đặt Bậc Hội Viên</span>
           </button>
 
           <button
@@ -1237,33 +1284,39 @@ export default function AdminPanel({
               </div>
 
               {/* Bookings Tracker Summary Area */}
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                <div className="border border-[#1A1A1A]/10 p-4 bg-white text-center">
-                  <span className="text-[10px] font-mono tracking-wider text-slate-500 uppercase block">Tổng yêu cầu</span>
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+                <div className="border border-[#1A1A1A]/10 p-3.5 bg-white text-center">
+                  <span className="text-[10px] font-mono tracking-wider text-slate-500 uppercase block">Tổng đơn</span>
                   <span className="text-2xl font-serif font-semibold text-[#1A1A1A] block mt-1">{bookings.length}</span>
                 </div>
-                <div className="border border-[#1A1A1A]/10 p-4 bg-amber-500/5 text-center">
-                  <span className="text-[10px] font-mono tracking-wider text-amber-700 uppercase block">🕒 Sắp diễn ra</span>
+                <div className="border border-[#1A1A1A]/10 p-3.5 bg-amber-500/5 text-center">
+                  <span className="text-[10px] font-mono tracking-wider text-amber-700 uppercase block">🕒 Chưa diễn ra</span>
                   <span className="text-2xl font-serif font-semibold text-amber-900 block mt-1">
-                    {bookings.filter(b => b.status === 'Upcoming').length}
+                    {bookings.filter(b => getBookingStatus(b) === 'Upcoming').length}
                   </span>
                 </div>
-                <div className="border border-[#1A1A1A]/10 p-4 bg-emerald-500/5 text-center">
-                  <span className="text-[10px] font-mono tracking-wider text-emerald-700 uppercase block">✅ Hoàn thành</span>
+                <div className="border border-[#1A1A1A]/10 p-3.5 bg-emerald-500/5 text-center">
+                  <span className="text-[10px] font-mono tracking-wider text-emerald-700 uppercase block">✅ Đã checkout</span>
                   <span className="text-2xl font-serif font-semibold text-emerald-900 block mt-1">
-                    {bookings.filter(b => b.status === 'Completed').length}
+                    {bookings.filter(b => getBookingStatus(b) === 'Completed').length}
                   </span>
                 </div>
-                <div className="border border-[#1A1A1A]/10 p-4 bg-rose-500/5 text-center">
+                <div className="border border-[#1A1A1A]/10 p-3.5 bg-purple-500/5 text-center">
+                  <span className="text-[10px] font-mono tracking-wider text-purple-700 uppercase block">⚠️ No show</span>
+                  <span className="text-2xl font-serif font-semibold text-purple-900 block mt-1">
+                    {bookings.filter(b => getBookingStatus(b) === 'No show').length}
+                  </span>
+                </div>
+                <div className="border border-[#1A1A1A]/10 p-3.5 bg-rose-500/5 text-center">
                   <span className="text-[10px] font-mono tracking-wider text-rose-700 uppercase block">❌ Đã hủy</span>
                   <span className="text-2xl font-serif font-semibold text-rose-900 block mt-1">
-                    {bookings.filter(b => b.status === 'Cancelled').length}
+                    {bookings.filter(b => getBookingStatus(b) === 'Cancelled').length}
                   </span>
                 </div>
-                <div className="border border-[#1A1A1A]/10 p-4 bg-indigo-500/5 text-center">
-                  <span className="text-[10px] font-mono tracking-wider text-indigo-700 uppercase block">💰 Doanh số tích lũy</span>
-                  <span className="text-xl font-serif font-semibold text-indigo-900 block mt-1.5">
-                    {bookings.filter(b => b.status !== 'Cancelled').reduce((acc, curr) => acc + curr.finalAmount, 0).toLocaleString()} <span className="text-xs">đ</span>
+                <div className="border border-[#1A1A1A]/10 p-3.5 bg-indigo-500/5 text-center col-span-2 md:col-span-1">
+                  <span className="text-[10px] font-mono tracking-wider text-indigo-700 uppercase block">💰 Doanh số thực</span>
+                  <span className="text-lg font-serif font-semibold text-indigo-900 block mt-1">
+                    {bookings.filter(b => getBookingStatus(b) !== 'Cancelled' && getBookingStatus(b) !== 'No show').reduce((acc, curr) => acc + curr.finalAmount, 0).toLocaleString()} <span className="text-xs">đ</span>
                   </span>
                 </div>
               </div>
@@ -1283,18 +1336,18 @@ export default function AdminPanel({
                   />
                 </div>
 
-                <div className="flex bg-slate-100 p-1 border border-slate-200 text-xs">
-                  {(['All', 'Upcoming', 'Completed', 'Cancelled'] as const).map((status) => (
+                <div className="flex flex-wrap bg-slate-100 p-1 border border-slate-200 text-xs gap-1">
+                  {(['All', 'Upcoming', 'Completed', 'No show', 'Cancelled'] as const).map((status) => (
                     <button
                       key={status}
                       onClick={() => setStatusFilter(status)}
-                      className={`px-4 py-1.5 font-sans font-medium transition-all cursor-pointer ${
+                      className={`px-3 py-1.5 font-sans font-medium transition-all cursor-pointer text-[11px] ${
                         statusFilter === status
                           ? 'bg-[#1A1A1A] text-white'
                           : 'text-[#1A1A1A]/60 hover:text-[#1A1A1A]'
                       }`}
                     >
-                      {status === 'All' ? 'Tất cả' : status === 'Upcoming' ? 'Chưa diễn ra' : status === 'Completed' ? 'Hoàn thành' : 'Đã hủy'}
+                      {status === 'All' ? 'Tất cả' : status === 'Upcoming' ? 'Chưa diễn ra' : status === 'Completed' ? 'Đã check out' : status === 'No show' ? 'No show' : 'Đã hủy'}
                     </button>
                   ))}
                 </div>
@@ -1314,149 +1367,209 @@ export default function AdminPanel({
                       (b.guestPhone && b.guestPhone.includes(q)) ||
                       b.roomType.toLowerCase().includes(q);
                     
-                    // Match Status Filter
-                    const matchesStatus = statusFilter === 'All' || b.status === statusFilter;
+                    // Match Effective Status Filter based on Date comparison with Today
+                    const effectiveStatus = getBookingStatus(b);
+                    const matchesStatus = statusFilter === 'All' || effectiveStatus === statusFilter;
 
                     return matchesSearch && matchesStatus;
                   })
-                  .map((booking) => (
-                    <div key={booking.id} className="border border-[#1A1A1A]/10 bg-white p-5 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 relative">
-                      
-                      {/* Room preview info col */}
-                      <div className="lg:col-span-3 space-y-1.5">
-                        <div className="text-[9px] font-mono uppercase tracking-widest text-[#C5A059] font-bold">
-                          Hạng phòng đã đặt
+                  .map((booking) => {
+                    const effectiveStatus = getBookingStatus(booking);
+                    const badgeInfo = getStatusBadgeInfo(effectiveStatus);
+
+                    return (
+                      <div key={booking.id} className="border border-[#1A1A1A]/10 bg-white p-5 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 relative">
+                        
+                        {/* Room preview info col */}
+                        <div className="lg:col-span-3 space-y-1.5">
+                          <div className="text-[9px] font-mono uppercase tracking-widest text-[#C5A059] font-bold">
+                            Hạng phòng đã đặt
+                          </div>
+                          <div className="font-serif italic text-base text-[#1A1A1A] font-medium leading-tight">
+                            {booking.roomName}
+                          </div>
+                          <span className="inline-block text-[10px] font-mono uppercase tracking-wider text-slate-500 bg-slate-50 border border-slate-200/60 px-2 py-0.5">
+                            {booking.roomType}
+                          </span>
                         </div>
-                        <div className="font-serif italic text-base text-[#1A1A1A] font-medium leading-tight">
-                          {booking.roomName}
+
+                        {/* Guest credentials / Info col */}
+                        <div className="lg:col-span-5 space-y-3 font-sans border-l lg:border-l-[#1A1A1A]/10 pl-0 lg:pl-6">
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-bold bg-[#1A1A1A] text-amber-400 px-2 py-0.5 select-all">
+                                {booking.id}
+                              </span>
+                              <span className={`px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider font-mono border flex items-center gap-1.5 ${badgeInfo.badgeClass}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${badgeInfo.dotClass}`} />
+                                {badgeInfo.label}
+                              </span>
+                            </div>
+                            
+                            <div className="space-y-1">
+                              <h4 className="text-xs uppercase tracking-widest text-slate-450 font-bold font-mono">Thông tin hành khách</h4>
+                              <div className="text-sm font-semibold">{booking.guestName || 'Không có tên'}</div>
+                              <div className="text-xs text-[#1A1A1A]/80">{booking.guestEmail} | {booking.guestPhone}</div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4 pt-1.5 border-t border-[#1A1A1A]/5 text-[11px]">
+                              <div>
+                                <span className="text-[#1A1A1A]/50 block uppercase tracking-wider font-mono text-[9px]">Check-In</span>
+                                <span className="font-bold font-mono text-[#1A1A1A]/80">{booking.checkIn}</span>
+                              </div>
+                              <div>
+                                <span className="text-[#1A1A1A]/50 block uppercase tracking-wider font-mono text-[9px]">Check-Out</span>
+                                <span className="font-bold font-mono text-[#1A1A1A]/80">{booking.checkOut}</span>
+                              </div>
+                            </div>
+
+                            <div className="pt-1.5 text-xs text-[#1A1A1A]/70 font-light flex items-center gap-4">
+                              <span>Sống tại resort: <strong className="font-semibold">{booking.nights} đêm</strong></span>
+                              <span>Hành khách: <strong className="font-semibold">{booking.totalGuests} người</strong></span>
+                            </div>
+
+                            {booking.guestNotes && (
+                              <div className="mt-2.5 p-2 bg-[#FAF9F6] border-l-2 border-amber-500/40 text-[10px] text-slate-600 font-light leading-relaxed">
+                                &ldquo;{booking.guestNotes}&rdquo;
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <span className="inline-block text-[10px] font-mono uppercase tracking-wider text-slate-500 bg-slate-50 border border-slate-200/60 px-2 py-0.5">
-                          {booking.roomType}
-                        </span>
+
+                        {/* Transaction values / action controllers col */}
+                        <div className="lg:col-span-4 space-y-4 border-l lg:border-l-[#1A1A1A]/10 pl-0 lg:pl-6 flex flex-col justify-between">
+                          <div className="space-y-2">
+                            <h4 className="text-xs uppercase tracking-widest text-slate-450 font-bold font-mono border-b border-[#1A1A1A]/5 pb-1">Hóa đơn thanh toán</h4>
+                            <div className="flex justify-between items-center text-xs text-[#1A1A1A]/70 font-light">
+                              <span>Chi phí ban đầu:</span>
+                              <span className="font-mono text-[11px] line-through">{(booking.originalAmount ?? (booking.roomPrice * booking.nights)).toLocaleString()} đ</span>
+                            </div>
+                            {booking.discountAmount > 0 && (
+                              <div className="flex justify-between items-center text-xs text-rose-700 font-light">
+                                <span>Sử dụng ưu đãi:</span>
+                                <span className="font-mono text-[11px] font-bold">-{booking.discountAmount.toLocaleString()} đ</span>
+                              </div>
+                            )}
+                            {booking.pointsRedeemed > 0 && (
+                              <div className="flex justify-between items-center text-xs text-indigo-700 font-light">
+                                <span>Tiêu {booking.pointsRedeemed} pts:</span>
+                                <span className="font-mono text-[11px] font-bold">-{booking.pointsRedeemedValue.toLocaleString()} đ</span>
+                              </div>
+                            )}
+                            
+                            <div className="flex justify-between items-center text-xs pt-1 border-t border-[#1A1A1A]/5">
+                              <span className="text-[#1A1A1A] font-bold">Sau cùng:</span>
+                              <span className="text-sm font-bold font-mono text-[#C5A059]">{booking.finalAmount.toLocaleString()} đ</span>
+                            </div>
+
+                            {booking.earnedPoints > 0 && (
+                              <div className="text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 inline-flex items-center gap-1 border border-emerald-100">
+                                <span>🏵 +{booking.earnedPoints} pts Loyalty</span>
+                              </div>
+                            )}
+
+                            <div className="text-[10px] mt-1.5 text-slate-500 font-mono">
+                              Phương thức: {booking.paymentMethod} (*{booking.paymentCardLast4})
+                              <br />
+                              Giao dịch: {booking.bookingTime}
+                            </div>
+                          </div>
+
+                          {/* Booking alteration triggers */}
+                          <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+                            {effectiveStatus === 'Upcoming' && (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    const confirmAction = confirm('Xác nhận hoàn tất thủ tục check-out cho khách đặt phòng này?');
+                                    if (confirmAction) {
+                                      const updated = bookings.map(b => {
+                                        if (b.id === booking.id) return { ...b, status: 'Completed' as const };
+                                        return b;
+                                      });
+                                      onUpdateBookings(updated);
+                                      triggerToast(`Xác nhận hoàn tất kỳ nghỉ và hoàn thành hóa đơn ${booking.id} thành công!`);
+                                    }
+                                  }}
+                                  className="flex-grow py-2 bg-slate-900 border border-transparent text-white text-[10px] uppercase font-bold tracking-wider hover:bg-[#C5A059] transition-all cursor-pointer text-center"
+                                >
+                                  Hoàn tất Checkout
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const confirmAction = confirm('Xác nhận đánh dấu No Show (Khách không đến nhận phòng)?');
+                                    if (confirmAction) {
+                                      const updated = bookings.map(b => {
+                                        if (b.id === booking.id) return { ...b, status: 'No show' as const };
+                                        return b;
+                                      });
+                                      onUpdateBookings(updated);
+                                      triggerToast(`Đã chuyển đơn ${booking.id} sang trạng thái No Show.`);
+                                    }
+                                  }}
+                                  className="py-2 px-2.5 border border-purple-300 text-purple-800 hover:bg-purple-50 text-[10px] uppercase font-bold tracking-wider transition-all cursor-pointer text-center"
+                                >
+                                  No Show
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const confirmAction = confirm('Bạn muốn thực hiện hủy lịch đặt của khách này? Toàn bộ phòng trống của resort sẽ tự động hoàn trả lại hệ thống.');
+                                    if (confirmAction) {
+                                      onCancelBooking(booking.id);
+                                      triggerToast(`Đã huỷ đặt phòng và hoàn số lượng phòng thành công cho đơn ${booking.id}.`);
+                                    }
+                                  }}
+                                  className="py-2 px-2.5 border border-red-250 text-red-700 hover:bg-rose-50 text-[10px] uppercase font-bold tracking-wider transition-all cursor-pointer text-center"
+                                >
+                                  Huỷ phòng
+                                </button>
+                              </>
+                            )}
+
+                            {effectiveStatus === 'No show' && (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    const confirmAction = confirm('Xác nhận cập nhật khách nhận phòng trễ / hoàn tất Checkout?');
+                                    if (confirmAction) {
+                                      const updated = bookings.map(b => {
+                                        if (b.id === booking.id) return { ...b, status: 'Completed' as const };
+                                        return b;
+                                      });
+                                      onUpdateBookings(updated);
+                                      triggerToast(`Đã cập nhật đơn ${booking.id} sang Đã Check out.`);
+                                    }
+                                  }}
+                                  className="flex-grow py-2 bg-emerald-800 text-white text-[10px] uppercase font-bold tracking-wider hover:bg-emerald-700 transition-all cursor-pointer text-center"
+                                >
+                                  Xác Nhận Checkout Trễ
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const confirmAction = confirm('Xác nhận hủy đơn No Show này?');
+                                    if (confirmAction) {
+                                      onCancelBooking(booking.id);
+                                      triggerToast(`Đã hủy đơn No Show ${booking.id}.`);
+                                    }
+                                  }}
+                                  className="py-2 px-3 border border-rose-300 text-rose-700 hover:bg-rose-50 text-[10px] uppercase font-bold tracking-wider transition-all cursor-pointer text-center"
+                                >
+                                  Hủy Đơn
+                                </button>
+                              </>
+                            )}
+
+                            {(effectiveStatus === 'Completed' || effectiveStatus === 'Cancelled') && (
+                              <div className="text-[10px] font-mono text-slate-500 py-1 italic">
+                                Trạng thái đơn đã cố định ({badgeInfo.label}).
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
                       </div>
-
-                      {/* Guest credentials / Info col */}
-                      <div className="lg:col-span-5 space-y-3 font-sans border-l lg:border-l-[#1A1A1A]/10 pl-0 lg:pl-6">
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-bold bg-[#1A1A1A] text-amber-400 px-2 py-0.5 select-all">
-                              {booking.id}
-                            </span>
-                            <span className={`px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider font-mono ${
-                              booking.status === 'Upcoming' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
-                              booking.status === 'Completed' ? 'bg-emerald-150 text-emerald-800 border border-emerald-250 bg-emerald-50' :
-                              'bg-rose-50 text-rose-800 border border-rose-200'
-                            }`}>
-                              {booking.status === 'Upcoming' ? 'Chưa diễn ra' : booking.status === 'Completed' ? 'Đã Checkout' : 'Đã hủy'}
-                            </span>
-                          </div>
-                          
-                          <div className="space-y-1">
-                            <h4 className="text-xs uppercase tracking-widest text-slate-450 font-bold font-mono">Thông tin hành khách</h4>
-                            <div className="text-sm font-semibold">{booking.guestName || 'Không có tên'}</div>
-                            <div className="text-xs text-[#1A1A1A]/80">{booking.guestEmail} | {booking.guestPhone}</div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-4 pt-1.5 border-t border-[#1A1A1A]/5 text-[11px]">
-                            <div>
-                              <span className="text-[#1A1A1A]/50 block uppercase tracking-wider font-mono text-[9px]">Check-In</span>
-                              <span className="font-bold font-mono text-[#1A1A1A]/80">{booking.checkIn}</span>
-                            </div>
-                            <div>
-                              <span className="text-[#1A1A1A]/50 block uppercase tracking-wider font-mono text-[9px]">Check-Out</span>
-                              <span className="font-bold font-mono text-[#1A1A1A]/80">{booking.checkOut}</span>
-                            </div>
-                          </div>
-
-                          <div className="pt-1.5 text-xs text-[#1A1A1A]/70 font-light flex items-center gap-4">
-                            <span>Sống tại resort: <strong className="font-semibold">{booking.nights} đêm</strong></span>
-                            <span>Hành khách: <strong className="font-semibold">{booking.totalGuests} người</strong></span>
-                          </div>
-
-                          {booking.guestNotes && (
-                            <div className="mt-2.5 p-2 bg-[#FAF9F6] border-l-2 border-amber-500/40 text-[10px] text-slate-600 font-light leading-relaxed">
-                              &ldquo;{booking.guestNotes}&rdquo;
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Transaction values / action controllers col */}
-                      <div className="lg:col-span-4 space-y-4 border-l lg:border-l-[#1A1A1A]/10 pl-0 lg:pl-6 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          <h4 className="text-xs uppercase tracking-widest text-slate-450 font-bold font-mono border-b border-[#1A1A1A]/5 pb-1">Hóa đơn thanh toán</h4>
-                          <div className="flex justify-between items-center text-xs text-[#1A1A1A]/70 font-light">
-                            <span>Chi phí ban đầu:</span>
-                            <span className="font-mono text-[11px] line-through">{(booking.originalAmount ?? (booking.roomPrice * booking.nights)).toLocaleString()} đ</span>
-                          </div>
-                          {booking.discountAmount > 0 && (
-                            <div className="flex justify-between items-center text-xs text-rose-700 font-light">
-                              <span>Sử dụng ưu đãi:</span>
-                              <span className="font-mono text-[11px] font-bold">-{booking.discountAmount.toLocaleString()} đ</span>
-                            </div>
-                          )}
-                          {booking.pointsRedeemed > 0 && (
-                            <div className="flex justify-between items-center text-xs text-indigo-700 font-light">
-                              <span>Tiêu {booking.pointsRedeemed} pts:</span>
-                              <span className="font-mono text-[11px] font-bold">-{booking.pointsRedeemedValue.toLocaleString()} đ</span>
-                            </div>
-                          )}
-                          
-                          <div className="flex justify-between items-center text-xs pt-1 border-t border-[#1A1A1A]/5">
-                            <span className="text-[#1A1A1A] font-bold">Sau cùng:</span>
-                            <span className="text-sm font-bold font-mono text-[#C5A059]">{booking.finalAmount.toLocaleString()} đ</span>
-                          </div>
-
-                          {booking.earnedPoints > 0 && (
-                            <div className="text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 inline-flex items-center gap-1 border border-emerald-100">
-                              <span>🏵 +{booking.earnedPoints} pts Loyalty</span>
-                            </div>
-                          )}
-
-                          <div className="text-[10px] mt-1.5 text-slate-500 font-mono">
-                            Phương thức: {booking.paymentMethod} (*{booking.paymentCardLast4})
-                            <br />
-                            Giao dịch: {booking.bookingTime}
-                          </div>
-                        </div>
-
-                        {/* Booking alteration triggers */}
-                        {booking.status === 'Upcoming' && (
-                          <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                            <button
-                              onClick={() => {
-                                const confirmAction = confirm('Bạn có chắc chắn muốn xác nhận hoàn tất thủ tục check-out và lưu trữ lịch sử cư trú của khách này?');
-                                if (confirmAction) {
-                                  const updated = bookings.map(b => {
-                                    if (b.id === booking.id) return { ...b, status: 'Completed' as const };
-                                    return b;
-                                  });
-                                  onUpdateBookings(updated);
-                                  triggerToast(`Xác nhận hoàn tất kỳ nghỉ và hoàn thành hóa đơn ${booking.id} thành công!`);
-                                }
-                              }}
-                              className="flex-grow py-2 bg-slate-900 border border-transparent text-white text-[10px] uppercase font-bold tracking-wider hover:bg-[#C5A059] transition-all cursor-pointer text-center"
-                            >
-                              Hoàn tất Checkout
-                            </button>
-                            <button
-                              onClick={() => {
-                                const confirmAction = confirm('Bạn muốn thực hiện hủy lịch đặt của khách này? Toàn bộ phòng trống của resort sẽ tự động hoàn trả lại hệ thống.');
-                                if (confirmAction) {
-                                  onCancelBooking(booking.id);
-                                  triggerToast(`Đã huỷ đặt phòng và hoàn số lượng phòng thành công cho đơn ${booking.id}.`);
-                                }
-                              }}
-                              className="py-2 px-3 border border-red-250 text-red-700 hover:bg-rose-50 text-[10px] uppercase font-bold tracking-wider transition-all cursor-pointer text-center"
-                            >
-                              Huỷ phòng
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                    </div>
-                  ))}
+                    );
+                  })}
 
                 {bookings.filter(b => {
                   const q = searchBookingQuery.toLowerCase();
@@ -1466,7 +1579,8 @@ export default function AdminPanel({
                     (b.guestName && b.guestName.toLowerCase().includes(q)) || 
                     (b.guestEmail && b.guestEmail.toLowerCase().includes(q)) ||
                     b.roomType.toLowerCase().includes(q);
-                  const matchesStatus = statusFilter === 'All' || b.status === statusFilter;
+                  const effectiveStatus = getBookingStatus(b);
+                  const matchesStatus = statusFilter === 'All' || effectiveStatus === statusFilter;
                   return matchesSearch && matchesStatus;
                 }).length === 0 && (
                   <div className="p-12 text-center text-slate-400 bg-white border border-[#1A1A1A]/10 italic">
@@ -1596,6 +1710,158 @@ export default function AdminPanel({
                       ))}
                     </div>
                   )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 8: LOYALTY TIERS CONFIGURATION */}
+          {activeTab === 'tiers' && (
+            <div className="space-y-6">
+              <div className="border-b border-[#1A1A1A]/10 pb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                  <h3 className="text-xl font-serif italic text-[#1A1A1A]">Cấu Hình Bậc Hội Viên &amp; Quyền Lợi Ưu Đãi Đặt Phòng</h3>
+                  <p className="text-xs text-[#1A1A1A]/60 font-light mt-1">
+                    Điều chỉnh mức điểm tích lũy (AP) tối thiểu, tỷ lệ giảm giá phòng nghỉ và mô tả các đặc quyền cao cấp áp dụng cho từng hạng thành viên (Standard, Silver, Gold, Platinum, Diamond).
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetTiers}
+                    className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold uppercase tracking-wider rounded-none flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Khôi Phục Mặc Định</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveTiers}
+                    className="px-5 py-2 bg-[#1A1A1A] hover:bg-[#C5A059] text-white text-xs font-semibold uppercase tracking-wider rounded-none flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Lưu Cấu Hình Tất Cả</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Form cards for each tier */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {tiersForm.map((tier, idx) => (
+                  <div key={tier.name} className="bg-white border border-[#1A1A1A]/15 p-5 shadow-sm rounded-none space-y-4 relative">
+                    <div className="flex items-center justify-between border-b border-[#1A1A1A]/10 pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="p-2 bg-[#1A1A1A]/5 text-[#C5A059] border border-[#1A1A1A]/10">
+                          <Award className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <span className="text-[10px] uppercase tracking-widest font-mono text-[#1A1A1A]/50 block">BẬC {idx + 1}</span>
+                          <h4 className="text-base font-serif italic font-bold text-[#1A1A1A]">{tier.name}</h4>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold font-mono px-2.5 py-1 bg-[#C5A059]/10 text-[#C5A059] border border-[#C5A059]/30">
+                        Giảm {Math.round(tier.discountRate * 100)}%
+                      </span>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="text-[11px] uppercase tracking-wider font-semibold text-[#1A1A1A]/70 block mb-1">
+                          Điểm Tích Lũy Tối Thiểu (AP)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={tier.minPoints}
+                          onChange={(e) => {
+                            const val = Math.max(0, parseInt(e.target.value) || 0);
+                            const updated = [...tiersForm];
+                            updated[idx] = { ...updated[idx], minPoints: val };
+                            setTiersForm(updated);
+                          }}
+                          className="w-full bg-[#FDFCFB] border border-[#1A1A1A]/20 py-2 px-3 text-xs outline-none focus:border-[#1A1A1A] rounded-none font-mono font-bold text-[#1A1A1A]"
+                        />
+                        <p className="text-[10px] text-[#1A1A1A]/50 mt-1">Đạt đủ số điểm này sẽ tự động nâng lên hạng {tier.name}</p>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] uppercase tracking-wider font-semibold text-[#1A1A1A]/70 block mb-1">
+                          Tỷ Lệ Giảm Giá Đặt Phòng (%)
+                        </label>
+                        <div className="relative flex items-center">
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="1"
+                            value={Math.round(tier.discountRate * 100)}
+                            onChange={(e) => {
+                              const val = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                              const updated = [...tiersForm];
+                              updated[idx] = { ...updated[idx], discountRate: val / 100 };
+                              setTiersForm(updated);
+                            }}
+                            className="w-full bg-[#FDFCFB] border border-[#1A1A1A]/20 py-2 px-3 text-xs outline-none focus:border-[#1A1A1A] rounded-none font-mono font-bold text-[#1A1A1A] pr-8"
+                          />
+                          <span className="absolute right-3 text-xs font-bold text-[#1A1A1A]/60">%</span>
+                        </div>
+                        <p className="text-[10px] text-[#1A1A1A]/50 mt-1">Tự động chiết khấu vào tổng tiền hóa đơn đặt phòng</p>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] uppercase tracking-wider font-semibold text-[#1A1A1A]/70 block mb-1">
+                          Mô Tả Quyền Lợi &amp; Ưu Đãi Đặc Quyền
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={tier.exclusiveDeal}
+                          onChange={(e) => {
+                            const updated = [...tiersForm];
+                            updated[idx] = { ...updated[idx], exclusiveDeal: e.target.value };
+                            setTiersForm(updated);
+                          }}
+                          className="w-full bg-[#FDFCFB] border border-[#1A1A1A]/20 p-2.5 text-xs outline-none focus:border-[#1A1A1A] rounded-none font-sans text-[#1A1A1A] leading-relaxed"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Live Preview Comparison Table */}
+              <div className="bg-[#F9F7F4] border border-[#1A1A1A]/15 p-6 rounded-none space-y-4">
+                <div className="flex items-center gap-2 text-[#1A1A1A]">
+                  <Sparkles className="w-4 h-4 text-[#C5A059]" />
+                  <h4 className="text-sm font-serif italic font-bold">Mô Phỏng Thực Tế Ưu Đãi Đặt Phòng Đêm Nghỉ (Ví dụ: 2.000.000 VNĐ)</h4>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#1A1A1A]/15 bg-white">
+                        <th className="py-2.5 px-3 font-semibold text-[#1A1A1A]">Bậc Hội Viên</th>
+                        <th className="py-2.5 px-3 font-semibold text-[#1A1A1A]">Điều Kiện Mức Điểm</th>
+                        <th className="py-2.5 px-3 font-semibold text-[#1A1A1A]">Mức Chiết Khấu</th>
+                        <th className="py-2.5 px-3 font-semibold text-[#1A1A1A]">Số Tiền Được Giảm</th>
+                        <th className="py-2.5 px-3 font-semibold text-[#1A1A1A]">Giá Sau Giảm</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1A1A1A]/10">
+                      {tiersForm.map((t) => {
+                        const samplePrice = 2000000;
+                        const discountVal = samplePrice * t.discountRate;
+                        const finalVal = samplePrice - discountVal;
+                        return (
+                          <tr key={t.name} className="hover:bg-white/60">
+                            <td className="py-2.5 px-3 font-serif italic font-bold text-[#1A1A1A]">{t.name}</td>
+                            <td className="py-2.5 px-3 font-mono text-[#1A1A1A]/80">{t.minPoints.toLocaleString()} AP</td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-[#C5A059]">{Math.round(t.discountRate * 100)}%</td>
+                            <td className="py-2.5 px-3 font-mono text-emerald-700 font-semibold">-{discountVal.toLocaleString()} VNĐ</td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-[#1A1A1A]">{finalVal.toLocaleString()} VNĐ</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
